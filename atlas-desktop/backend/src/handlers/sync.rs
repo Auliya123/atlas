@@ -1,7 +1,7 @@
 use crate::state::AppState;
 use atlas_core::{
     AsanaConnector, AzureDevopsConnector, BitbucketConnector, ClickupConnector, ConfluenceConnector,
-    ConnectorConfig, ConnectorInstance, FigmaConnector, GithubConnector, GitlabConnector, JiraConnector,
+    ConnectorConfig, ConnectorInstance, FigmaConnector, GithubConnector, GitlabConnector, GoogleSheetsConnector, JiraConnector,
     LinearConnector, LocalGitConnector, MarkdownConnector, NotionConnector, OpenapiConnector,
     SpreadsheetConnector, SyncEngine,
 };
@@ -67,6 +67,10 @@ pub async fn trigger_sync(
             for (idx, (id, connector_cfg)) in target_connectors.into_iter().enumerate() {
                 {
                     let mut p = state_clone.sync_progress.write().await;
+                    if !p.is_running {
+                        tracing::info!("Sync process aborted by user");
+                        break;
+                    }
                     p.current_connector = Some(id.clone());
                     p.phase = Some(format!("Ingesting context for {}...", id));
                     p.current = idx + 1;
@@ -88,6 +92,7 @@ pub async fn trigger_sync(
                     "figma" => ConnectorInstance::Figma(FigmaConnector::new(id.clone(), connector_cfg)?),
                     "notion" => ConnectorInstance::Notion(NotionConnector::new(id.clone(), connector_cfg)?),
                     "spreadsheet" => ConnectorInstance::Spreadsheet(SpreadsheetConnector::new(id.clone(), connector_cfg)?),
+                    "google_sheets" => ConnectorInstance::GoogleSheets(GoogleSheetsConnector::new(id.clone(), connector_cfg)?),
                     "markdown" => {
                         let path_str = connector_cfg.path.as_deref().unwrap_or(".");
                         let mut conn = MarkdownConnector::new(id.clone(), path_str);
@@ -127,6 +132,25 @@ pub async fn trigger_sync(
     (
         StatusCode::ACCEPTED,
         Json(serde_json::json!({ "status": "started", "message": "Synchronization triggered." })),
+    )
+}
+
+pub async fn stop_sync(State(state): State<AppState>) -> impl IntoResponse {
+    let mut progress = state.sync_progress.write().await;
+    if !progress.is_running {
+        return (
+            StatusCode::OK,
+            Json(serde_json::json!({ "success": true, "message": "No sync process is currently running." })),
+        );
+    }
+
+    progress.is_running = false;
+    progress.phase = Some("Sync stopped by user".to_string());
+    progress.error = Some("Sync process cancelled by user".to_string());
+
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "success": true, "message": "Sync process stopped." })),
     )
 }
 

@@ -140,15 +140,7 @@ async fn test_github_connector_sync_all_artifact_types() -> anyhow::Result<()> {
     let config = ConnectorConfig {
         provider: "github".to_string(),
         instance_url: mock_server.uri(),
-        email: "".to_string(),
-        api_token: None,
-        api_token_env: None,
-        projects: vec![],
-        spaces: vec![],
         repos: vec!["owner/atlas".to_string()],
-        path: None,
-        paths: vec![],
-        glob_patterns: vec![],
         ..Default::default()
     };
 

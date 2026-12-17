@@ -2,6 +2,7 @@ import React from 'react';
 import {
   LayoutDashboard,
   Plug,
+  FileSpreadsheet,
   BookOpen,
   RefreshCw,
   Settings,
@@ -31,6 +32,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const mainNav = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'connectors', label: 'Connectors', icon: Plug },
+    { id: 'google_sheets', label: 'Google Sheets', icon: FileSpreadsheet },
     { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
     { id: 'sync', label: 'Sync Status', icon: RefreshCw },
     { id: 'settings', label: 'Settings', icon: Settings },

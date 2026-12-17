@@ -135,7 +135,7 @@ pub fn build_explain_output(
     opts: &ExplainOptions,
 ) -> ExplainOutput {
     let main_id = primary_id(art);
-    let status = extract_status(art);
+    let status = extract_status(art).unwrap_or_else(|| "N/A".to_string());
 
     let meta_line = match art.kind {
         ArtifactKind::Release => {

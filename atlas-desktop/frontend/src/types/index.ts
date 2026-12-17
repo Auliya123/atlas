@@ -10,18 +10,20 @@ export interface StatusInfo {
 
 export interface ConnectorInfo {
   id: string;
-  provider: 'jira' | 'confluence' | 'github' | 'clickup' | 'linear' | 'asana' | 'slack' | 'openapi' | 'figma' | 'azure_devops' | 'markdown' | 'local_git' | 'notion' | 'gitlab' | 'bitbucket' | 'spreadsheet';
+  provider: 'jira' | 'confluence' | 'github' | 'clickup' | 'linear' | 'asana' | 'slack' | 'openapi' | 'figma' | 'azure_devops' | 'markdown' | 'local_git' | 'notion' | 'gitlab' | 'bitbucket' | 'spreadsheet' | 'google_sheets';
   instance_url: string;
   email: string;
   projects: string[];
   spaces: string[];
   repos: string[];
+  sheet_ids?: string[];
   teams?: string[];
   workspace?: string;
   lists?: string[];
   path?: string;
   paths?: string[];
   glob_patterns?: string[];
+  tab_filter?: string[];
   last_synced_at: string | null;
 }
 
@@ -198,6 +200,26 @@ export interface SpreadsheetConfigPayload {
   service_account_file?: string;
   has_header_row?: boolean;
   max_rows_per_sheet?: number;
+}
+
+export interface GoogleAccountItem {
+  email: string;
+  is_default: boolean;
+}
+
+export interface GoogleSheetsConfigPayload {
+  id: string;
+  provider?: string;
+  email: string;
+  sheet_ids: string[];
+  tab_filter?: string[];
+  auth_type?: 'service_account' | 'oauth';
+  service_account_key?: string;
+  client_id?: string;
+  client_secret?: string;
+  refresh_token?: string;
+  confidence_threshold?: number;
+  allow_override?: boolean;
 }
 
 

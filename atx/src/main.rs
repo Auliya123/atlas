@@ -5,8 +5,8 @@ use anyhow::Result;
 use atlas_core::{
     AsanaConnector, AzureDevopsConnector, BitbucketConnector, ClickupConnector, ConfluenceConnector, Config,
     Connector, ConnectorConfig, ConnectorInstance, FigmaConnector, GithubConnector, GitlabConnector,
-    JiraConnector, LinearConnector, LocalGitConnector, MarkdownConnector, NotionConnector, OpenapiConnector,
-    SpreadsheetConnector, Storage, SyncEngine,
+    GoogleSheetsConnector, JiraConnector, LinearConnector, LocalGitConnector, MarkdownConnector, NotionConnector,
+    OpenapiConnector, SpreadsheetConnector, Storage, SyncEngine,
 };
 use clap::{Parser, Subcommand};
 
@@ -378,6 +378,48 @@ enum ConfigSubcommands {
         #[arg(long)]
         add_paths: Option<String>,
     },
+    /// Configure local or remote spreadsheet connector (.xlsx, .csv)
+    Spreadsheet {
+        /// Connector ID (e.g. "spreadsheet-main")
+        #[arg(default_value = "spreadsheet-main")]
+        id: String,
+        /// Primary file/URL path
+        #[arg(long)]
+        path: Option<String>,
+        /// Comma-separated file or directory paths to spreadsheets
+        #[arg(long)]
+        paths: Option<String>,
+        /// Confidence threshold for tab classification [default: 0.85]
+        #[arg(long)]
+        confidence_threshold: Option<f64>,
+    },
+    /// Configure Google Sheets connector
+    GoogleSheets {
+        /// Connector ID (e.g. "gsheets-main")
+        #[arg(default_value = "gsheets-main")]
+        id: String,
+        /// Authentication type ("service_account" or "oauth")
+        #[arg(long)]
+        auth_type: Option<String>,
+        /// Path to Google Service Account JSON key file
+        #[arg(long)]
+        service_account_key: Option<String>,
+        /// Google OAuth Client ID
+        #[arg(long)]
+        client_id: Option<String>,
+        /// Google OAuth Client Secret
+        #[arg(long)]
+        client_secret: Option<String>,
+        /// Google OAuth Refresh Token
+        #[arg(long)]
+        refresh_token: Option<String>,
+        /// Comma-separated Google Sheet IDs
+        #[arg(long)]
+        sheet_ids: Option<String>,
+        /// Confidence threshold for tab classification [default: 0.85]
+        #[arg(long)]
+        confidence_threshold: Option<f64>,
+    },
 }
 
 #[tokio::main]
@@ -445,11 +487,6 @@ async fn main() -> Result<()> {
                             api_token: final_token,
                             api_token_env: final_token_env,
                             projects: project_list,
-                            spaces: Vec::new(),
-                            repos: Vec::new(),
-                            path: None,
-                            paths: Vec::new(),
-                            glob_patterns: Vec::new(),
                             ..Default::default()
                         },
                     );
@@ -495,12 +532,7 @@ async fn main() -> Result<()> {
                             email: final_email,
                             api_token: final_token,
                             api_token_env: final_token_env,
-                            projects: Vec::new(),
                             spaces: space_list,
-                            repos: Vec::new(),
-                            path: None,
-                            paths: Vec::new(),
-                            glob_patterns: Vec::new(),
                             ..Default::default()
                         },
                     );
@@ -541,15 +573,9 @@ async fn main() -> Result<()> {
                         ConnectorConfig {
                             provider: "github".to_string(),
                             instance_url: final_url,
-                            email: String::new(),
                             api_token: final_token,
                             api_token_env: final_token_env,
-                            projects: Vec::new(),
-                            spaces: Vec::new(),
                             repos: repo_list,
-                            path: None,
-                            paths: Vec::new(),
-                            glob_patterns: Vec::new(),
                             ..Default::default()
                         },
                     );
@@ -557,7 +583,6 @@ async fn main() -> Result<()> {
                     cfg.save_to_path(&config_path)?;
                     println!("GitHub connector '{}' updated successfully!", id);
                 }
-
                 ConfigSubcommands::Clickup {
                     id,
                     url,
@@ -586,24 +611,88 @@ async fn main() -> Result<()> {
                         ConnectorConfig {
                             provider: "clickup".to_string(),
                             instance_url: final_url,
-                            email: String::new(),
                             api_token: final_token,
                             api_token_env: final_token_env,
                             workspace: final_workspace,
                             enabled: Some(true),
-                            projects: Vec::new(),
                             spaces: space_list,
-                            repos: Vec::new(),
                             lists: list_list,
-                            path: None,
-                            paths: Vec::new(),
-                            glob_patterns: Vec::new(),
                             ..Default::default()
                         },
                     );
 
                     cfg.save_to_path(&config_path)?;
                     println!("ClickUp connector '{}' updated successfully!", id);
+                }
+
+                ConfigSubcommands::Spreadsheet {
+                    id,
+                    path,
+                    paths,
+                    confidence_threshold,
+                } => {
+                    let existing = cfg.connectors.get(&id).cloned();
+                    let final_path = path.or_else(|| existing.as_ref().and_then(|e| e.path.clone()));
+                    let final_paths = if let Some(p) = paths {
+                        p.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+                    } else {
+                        existing.as_ref().map(|e| e.paths.clone()).unwrap_or_default()
+                    };
+
+                    cfg.connectors.insert(
+                        id.clone(),
+                        ConnectorConfig {
+                            provider: "spreadsheet".to_string(),
+                            path: final_path,
+                            paths: final_paths,
+                            confidence_threshold,
+                            ..Default::default()
+                        },
+                    );
+
+                    cfg.save_to_path(&config_path)?;
+                    println!("Spreadsheet connector '{}' updated successfully!", id);
+                }
+
+                ConfigSubcommands::GoogleSheets {
+                    id,
+                    auth_type,
+                    service_account_key,
+                    client_id,
+                    client_secret,
+                    refresh_token,
+                    sheet_ids,
+                    confidence_threshold,
+                } => {
+                    let existing = cfg.connectors.get(&id).cloned();
+                    let final_auth_type = auth_type.or_else(|| existing.as_ref().and_then(|e| e.auth_type.clone()));
+                    let final_sa = service_account_key.or_else(|| existing.as_ref().and_then(|e| e.service_account_key.clone()));
+                    let final_client_id = client_id.or_else(|| existing.as_ref().and_then(|e| e.client_id.clone()));
+                    let final_client_secret = client_secret.or_else(|| existing.as_ref().and_then(|e| e.client_secret.clone()));
+                    let final_refresh_token = refresh_token.or_else(|| existing.as_ref().and_then(|e| e.refresh_token.clone()));
+                    let final_sheets = if let Some(s) = sheet_ids {
+                        s.split(',').map(|item| item.trim().to_string()).filter(|item| !item.is_empty()).collect()
+                    } else {
+                        existing.as_ref().map(|e| e.sheet_ids.clone()).unwrap_or_default()
+                    };
+
+                    cfg.connectors.insert(
+                        id.clone(),
+                        ConnectorConfig {
+                            provider: "google_sheets".to_string(),
+                            sheet_ids: final_sheets,
+                            service_account_key: final_sa,
+                            auth_type: final_auth_type,
+                            client_id: final_client_id,
+                            client_secret: final_client_secret,
+                            refresh_token: final_refresh_token,
+                            confidence_threshold,
+                            ..Default::default()
+                        },
+                    );
+
+                    cfg.save_to_path(&config_path)?;
+                    println!("Google Sheets connector '{}' updated successfully!", id);
                 }
 
                 ConfigSubcommands::Markdown {
@@ -739,6 +828,7 @@ async fn main() -> Result<()> {
                         ConnectorInstance::Markdown(conn)
                     }
                     "local_git" => ConnectorInstance::LocalGit(LocalGitConnector::new_from_config(id.clone(), &connector_cfg)?),
+                    "google_sheets" => ConnectorInstance::GoogleSheets(GoogleSheetsConnector::new(id.clone(), connector_cfg)?),
                     other => {
                         println!("Skipping unknown provider '{}' for ID '{}'", other, id);
                         continue;

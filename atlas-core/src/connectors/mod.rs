@@ -6,6 +6,7 @@ pub mod confluence;
 pub mod figma;
 pub mod github;
 pub mod gitlab;
+pub mod google_sheets;
 pub mod jira;
 pub mod linear;
 pub mod local_git;
@@ -25,6 +26,7 @@ use confluence::ConfluenceConnector;
 use figma::FigmaConnector;
 use github::GithubConnector;
 use gitlab::GitlabConnector;
+use google_sheets::GoogleSheetsConnector;
 use jira::JiraConnector;
 use linear::LinearConnector;
 use local_git::LocalGitConnector;
@@ -61,6 +63,7 @@ pub enum ConnectorInstance {
     Figma(FigmaConnector),
     Notion(NotionConnector),
     Spreadsheet(SpreadsheetConnector),
+    GoogleSheets(GoogleSheetsConnector),
 }
 
 #[async_trait::async_trait]
@@ -82,6 +85,7 @@ impl Connector for ConnectorInstance {
             ConnectorInstance::Figma(c) => c.id(),
             ConnectorInstance::Notion(c) => c.id(),
             ConnectorInstance::Spreadsheet(c) => c.id(),
+            ConnectorInstance::GoogleSheets(c) => c.id(),
         }
     }
 
@@ -102,6 +106,7 @@ impl Connector for ConnectorInstance {
             ConnectorInstance::Figma(c) => c.provider(),
             ConnectorInstance::Notion(c) => c.provider(),
             ConnectorInstance::Spreadsheet(c) => c.provider(),
+            ConnectorInstance::GoogleSheets(c) => c.provider(),
         }
     }
 
@@ -122,6 +127,7 @@ impl Connector for ConnectorInstance {
             ConnectorInstance::Figma(c) => c.fetch_modified(since).await,
             ConnectorInstance::Notion(c) => c.fetch_modified(since).await,
             ConnectorInstance::Spreadsheet(c) => c.fetch_modified(since).await,
+            ConnectorInstance::GoogleSheets(c) => c.fetch_modified(since).await,
         }
     }
 }

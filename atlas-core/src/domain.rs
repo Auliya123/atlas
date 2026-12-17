@@ -22,6 +22,8 @@ pub enum ArtifactKind {
     Specification,
     Design,
     Component,
+    Requirement,
+    UserStory,
     Other(String),
 }
 
@@ -43,6 +45,8 @@ impl std::fmt::Display for ArtifactKind {
             ArtifactKind::Specification => write!(f, "specification"),
             ArtifactKind::Design => write!(f, "design"),
             ArtifactKind::Component => write!(f, "component"),
+            ArtifactKind::Requirement => write!(f, "requirement"),
+            ArtifactKind::UserStory => write!(f, "user_story"),
             ArtifactKind::Other(s) => write!(f, "{}", s),
         }
     }
@@ -68,6 +72,8 @@ impl FromStr for ArtifactKind {
             "specification" => ArtifactKind::Specification,
             "design" => ArtifactKind::Design,
             "component" => ArtifactKind::Component,
+            "requirement" | "req" => ArtifactKind::Requirement,
+            "user_story" | "userstory" | "story" | "us" => ArtifactKind::UserStory,
             other => ArtifactKind::Other(other.to_string()),
         };
         Ok(kind)

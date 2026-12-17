@@ -228,19 +228,35 @@ impl<'a> ContextBuilder<'a> {
         let mut dependency_graph_set: HashSet<DependencyEdge> = HashSet::new();
         let mut direct_graph_ids: HashSet<String> = HashSet::new();
 
-        // 2a. Direct 1-hop relationships using lightweight headers
+        // 2a. Direct 1-hop relationships using lightweight headers across target aliases
         let start_hop1 = std::time::Instant::now();
-        if let Ok(related_tuples) = self.storage.get_related_headers(&primary_id_key) {
-            for (rel, header) in related_tuples {
-                dependency_graph_set.insert(DependencyEdge {
-                    source_id: rel.source_id.clone(),
-                    target_id: rel.target_id.clone(),
-                    relationship_type: rel.relationship_type.clone(),
-                });
-                direct_graph_ids.insert(header.id.clone());
-                direct_graph_ids.insert(header.source_id.clone());
-                let label = map_relationship_type(&rel.relationship_type, &header.kind);
-                self.add_candidate_header(&mut candidates_map, header, 10.0, Some(label), true);
+        let mut alias_keys = vec![primary_id_key.clone(), clean_target_id.to_string(), clean_target_id.to_uppercase()];
+        if let Some(ref primary) = primary_artifact {
+            if let Ok(ticket_re) = regex::Regex::new("([A-Z][A-Z0-9]{1,9}-[0-9]+)") {
+                for cap in ticket_re.captures_iter(&primary.title) {
+                    if let Some(m) = cap.get(1) {
+                        let k = m.as_str().to_string();
+                        if !alias_keys.contains(&k) {
+                            alias_keys.push(k);
+                        }
+                    }
+                }
+            }
+        }
+
+        for alias in &alias_keys {
+            if let Ok(related_tuples) = self.storage.get_related_headers(alias) {
+                for (rel, header) in related_tuples {
+                    dependency_graph_set.insert(DependencyEdge {
+                        source_id: rel.source_id.clone(),
+                        target_id: rel.target_id.clone(),
+                        relationship_type: rel.relationship_type.clone(),
+                    });
+                    direct_graph_ids.insert(header.id.clone());
+                    direct_graph_ids.insert(header.source_id.clone());
+                    let label = map_relationship_type(&rel.relationship_type, &header.kind);
+                    self.add_candidate_header(&mut candidates_map, header, 10.0, Some(label), true);
+                }
             }
         }
 
@@ -398,7 +414,7 @@ impl<'a> ContextBuilder<'a> {
             let is_api = is_api_header(&header);
             let is_pr = matches!(header.kind, ArtifactKind::PullRequest | ArtifactKind::PullRequestReview | ArtifactKind::ReviewComment);
             let is_commit = matches!(header.kind, ArtifactKind::Commit);
-            let is_doc = matches!(header.kind, ArtifactKind::Document | ArtifactKind::Specification) || header.provider == "confluence";
+            let is_doc = matches!(header.kind, ArtifactKind::Document | ArtifactKind::Specification | ArtifactKind::Requirement | ArtifactKind::UserStory) || header.provider == "confluence" || header.provider == "spreadsheet";
             let is_history = is_closed_or_historical_header(&header);
 
             let mut selected = false;
@@ -485,7 +501,7 @@ impl<'a> ContextBuilder<'a> {
             let is_api = is_api_artifact(&artifact);
             let is_pr = matches!(artifact.kind, ArtifactKind::PullRequest | ArtifactKind::PullRequestReview | ArtifactKind::ReviewComment);
             let is_commit = matches!(artifact.kind, ArtifactKind::Commit);
-            let is_doc = matches!(artifact.kind, ArtifactKind::Document | ArtifactKind::Specification) || artifact.provider == "confluence";
+            let is_doc = matches!(artifact.kind, ArtifactKind::Document | ArtifactKind::Specification | ArtifactKind::Requirement | ArtifactKind::UserStory) || artifact.provider == "confluence" || artifact.provider == "spreadsheet";
             let is_history = is_closed_or_historical(&artifact);
 
             let rel_category = map_relationship_category(&rel_label, &artifact.kind, is_direct);

@@ -27,6 +27,16 @@ pub struct ArtifactHeader {
     pub metadata: serde_json::Value,
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
+pub struct HistoryEntry {
+    pub version: u32,
+    pub valid_from: DateTime<Utc>,
+    pub valid_to: Option<DateTime<Utc>>,
+    pub checksum: String,
+    pub diff_json: Option<serde_json::Value>,
+    pub snapshot_body: String,
+}
+
 #[derive(Clone)]
 pub struct Storage {
     pub path: PathBuf,
@@ -184,6 +194,21 @@ impl Storage {
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY (connector_id, ref_name)
             );
+
+            CREATE TABLE IF NOT EXISTS artifact_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                artifact_id TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                valid_from TEXT NOT NULL,
+                valid_to TEXT,
+                checksum TEXT NOT NULL,
+                diff_json TEXT,
+                snapshot_body TEXT NOT NULL,
+                UNIQUE(artifact_id, version)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_ah_artifact ON artifact_history(artifact_id);
+            CREATE INDEX IF NOT EXISTS idx_ah_artifact_version ON artifact_history(artifact_id, version DESC);
 
             DROP TRIGGER IF EXISTS ka_ad;
             DROP TRIGGER IF EXISTS ka_au;
@@ -396,10 +421,23 @@ impl Storage {
                     deletions = excluded.deletions",
             )?;
 
+            let mut ins_hist_stmt = tx.prepare_cached(
+                "INSERT INTO artifact_history (artifact_id, version, valid_from, valid_to, checksum, diff_json, snapshot_body)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            let mut get_latest_hist_stmt = tx.prepare_cached(
+                "SELECT version, valid_from, snapshot_body FROM artifact_history WHERE artifact_id = ?1 ORDER BY version DESC LIMIT 1",
+            )?;
+            let mut update_valid_to_stmt = tx.prepare_cached(
+                "UPDATE artifact_history SET valid_to = ?1 WHERE artifact_id = ?2 AND version = ?3",
+            )?;
+
             for artifact in artifacts {
                 let existing_checksum: Option<String> = check_stmt
                     .query_row(params![&artifact.id], |row| row.get(0))
                     .optional()?;
+
+                let is_new = existing_checksum.is_none();
 
                 if let Some(ref cs) = existing_checksum {
                     if cs == &artifact.checksum {
@@ -434,6 +472,46 @@ impl Storage {
                     artifact.checksum,
                     meta_json,
                 ])?;
+
+                // Record temporal audit history snapshot
+                let now_str = artifact.updated_at.to_rfc3339();
+                if is_new {
+                    ins_hist_stmt.execute(params![
+                        &artifact.id,
+                        1,
+                        &now_str,
+                        Option::<String>::None,
+                        &artifact.checksum,
+                        Option::<String>::None,
+                        &artifact.body
+                    ])?;
+                } else {
+                    let last_info: Option<(u32, String, String)> = get_latest_hist_stmt
+                        .query_row(params![&artifact.id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+                        .optional()?;
+
+                    let (next_ver, prev_body) = if let Some((ver, _vfrom, body)) = last_info {
+                        update_valid_to_stmt.execute(params![&now_str, &artifact.id, ver])?;
+                        (ver + 1, body)
+                    } else {
+                        (1, String::new())
+                    };
+
+                    let diff_json = serde_json::json!({
+                        "previous_body_len": prev_body.len(),
+                        "new_body_len": artifact.body.len(),
+                    });
+
+                    ins_hist_stmt.execute(params![
+                        &artifact.id,
+                        next_ver,
+                        &now_str,
+                        Option::<String>::None,
+                        &artifact.checksum,
+                        serde_json::to_string(&diff_json)?,
+                        &artifact.body
+                    ])?;
+                }
 
                 if artifact.kind != ArtifactKind::Release {
                     del_rel_stmt.execute(params![artifact.id, artifact.source_id])?;
@@ -487,12 +565,59 @@ impl Storage {
         Ok(())
     }
 
+    pub fn get_artifact_history(&self, artifact_id: &str) -> Result<Vec<HistoryEntry>> {
+        let conn = self.get_connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT version, valid_from, valid_to, checksum, diff_json, snapshot_body
+             FROM artifact_history
+             WHERE artifact_id = ?1
+             ORDER BY version DESC",
+        )?;
+
+        let rows = stmt.query_map(params![artifact_id], |row| {
+            let version: u32 = row.get(0)?;
+            let valid_from_str: String = row.get(1)?;
+            let valid_to_str: Option<String> = row.get(2)?;
+            let checksum: String = row.get(3)?;
+            let diff_json_str: Option<String> = row.get(4)?;
+            let snapshot_body: String = row.get(5)?;
+
+            let valid_from = DateTime::parse_from_rfc3339(&valid_from_str)
+                .map(|dt| dt.with_timezone(&Utc))
+                .unwrap_or_else(|_| Utc::now());
+
+            let valid_to = valid_to_str.and_then(|s| {
+                DateTime::parse_from_rfc3339(&s)
+                    .map(|dt| dt.with_timezone(&Utc))
+                    .ok()
+            });
+
+            let diff_json = diff_json_str.and_then(|s| serde_json::from_str(&s).ok());
+
+            Ok(HistoryEntry {
+                version,
+                valid_from,
+                valid_to,
+                checksum,
+                diff_json,
+                snapshot_body,
+            })
+        })?;
+
+        let mut entries = Vec::new();
+        for r in rows {
+            entries.push(r?);
+        }
+        Ok(entries)
+    }
+
     pub fn extract_automatic_linking_relationships(artifact: &KnowledgeArtifact) -> Vec<ArtifactRelationship> {
         use std::collections::HashSet;
         let mut rels = Vec::new();
         let mut seen = HashSet::new();
 
-        let full_text = format!("{} {}", artifact.title, artifact.body);
+        let file_path = artifact.metadata.get("file_path").and_then(|v| v.as_str()).unwrap_or("");
+        let full_text = format!("{} {} {} {} {}", artifact.source_id, artifact.title, artifact.body, artifact.source_url, file_path);
 
         let mut add_edge = |src: String, tgt: String, r_type: String, rev_type: String| {
             if !src.is_empty() && !tgt.is_empty() && src != tgt {
@@ -514,10 +639,10 @@ impl Storage {
         };
 
         // 1. Ticket Key Regex (e.g. INIT-488, PAY-123)
-        if let Ok(ticket_re) = regex::Regex::new("([A-Z][A-Z0-9]{1,9}-[0-9]+)") {
+        if let Ok(ticket_re) = regex::Regex::new(r"(?i)\b([A-Z]{2,10})\s*[-_]\s*([0-9]{1,6})\b") {
             for cap in ticket_re.captures_iter(&full_text) {
-                if let Some(m) = cap.get(1) {
-                    let ticket_key = m.as_str().to_string();
+                if let (Some(prefix), Some(num)) = (cap.get(1), cap.get(2)) {
+                    let ticket_key = format!("{}-{}", prefix.as_str().to_uppercase(), num.as_str());
                     if ticket_key != artifact.source_id && ticket_key != artifact.id {
                         let (rel_type, rev_type) = if artifact.kind == ArtifactKind::Commit
                             || artifact.kind == ArtifactKind::PullRequest
@@ -972,20 +1097,32 @@ impl Storage {
 
         // 4. Exact ticket/source_id fallback lookup (NO loose substring matching for numbers)
         if matches.is_empty() && !clean.chars().all(|c| c.is_ascii_digit()) {
+            let upper = clean.to_uppercase();
             let mut stmt = conn.prepare(
                 "SELECT id, kind, title, summary, body, provider, source_id, source_url,
                         repository, tags, relationships, created_at, updated_at, synced_at,
                         checksum, metadata
                  FROM knowledge_artifacts
-                 WHERE source_id = ?1 OR LOWER(source_id) = LOWER(?1) OR title = ?1",
+                 WHERE source_id = ?1 OR LOWER(source_id) = LOWER(?1) OR title = ?1
+                    OR title LIKE '%' || ?1 || '%' OR title LIKE '%' || ?2 || '%'",
             )?;
-            let rows = stmt.query_map(params![clean], Self::row_to_artifact)?;
+            let rows = stmt.query_map(params![clean, upper], Self::row_to_artifact)?;
             for r in rows {
                 let art = r?;
                 if seen_ids.insert(art.id.clone()) {
                     matches.push(art);
                 }
             }
+
+            matches.sort_by_key(|art| {
+                if art.kind == ArtifactKind::Ticket || art.kind == ArtifactKind::Issue {
+                    0
+                } else if art.source_id.eq_ignore_ascii_case(clean) {
+                    1
+                } else {
+                    2
+                }
+            });
         }
 
         // 5. ClickUp Task Alias Fallback Resolution
@@ -1341,6 +1478,9 @@ impl Storage {
     ) -> Result<(Vec<KnowledgeArtifact>, usize)> {
         let conn = self.get_connection()?;
         let clean_query = query.trim().replace('"', "");
+        if clean_query.is_empty() {
+            return self.search_like_fallback(query, kind, provider, tag, repository, limit, offset);
+        }
         let formatted_query = if clean_query.is_empty() {
             "*".to_string()
         } else if clean_query.contains('-')
@@ -1403,14 +1543,19 @@ impl Storage {
             Err(_) => return self.search_like_fallback(query, kind, provider, tag, repository, limit, offset),
         };
 
-        // Data query
+        let order_clause = if clean_query.is_empty() {
+            "ORDER BY CASE WHEN ka.tags LIKE '%\"Requirements AGF\"%' THEN 0 WHEN ka.tags LIKE '%\"out_of_scope\"%' THEN 1 ELSE 2 END, ka.updated_at DESC"
+        } else {
+            "ORDER BY ka.updated_at DESC"
+        };
+
         let select_sql = format!(
             "SELECT ka.id, ka.kind, ka.title, ka.summary, ka.body, ka.provider,
                     ka.source_id, ka.source_url, ka.repository, ka.tags,
                     ka.relationships, ka.created_at, ka.updated_at, ka.synced_at,
                     ka.checksum, ka.metadata
-             {} ORDER BY ka.updated_at DESC LIMIT ?{} OFFSET ?{}",
-            where_sql, param_index, param_index + 1
+             {} {} LIMIT ?{} OFFSET ?{}",
+            where_sql, order_clause, param_index, param_index + 1
         );
 
         params_vec.push(Box::new(limit as i64));
@@ -1452,12 +1597,15 @@ impl Storage {
         let clean = query.trim().replace('"', "");
         let like_query = format!("%{}%", clean);
 
-        let mut where_sql = "FROM knowledge_artifacts ka
-                             WHERE (ka.title LIKE ?1 OR ka.source_id LIKE ?1 OR ka.body LIKE ?1)".to_string();
-
-        let mut param_index = 2;
-        let mut params_vec: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
-        params_vec.push(Box::new(like_query));
+        let (mut where_sql, mut param_index, mut params_vec) = if clean.is_empty() {
+            ("FROM knowledge_artifacts ka WHERE 1=1".to_string(), 1, Vec::<Box<dyn rusqlite::ToSql>>::new())
+        } else {
+            (
+                "FROM knowledge_artifacts ka WHERE (ka.title LIKE ?1 OR ka.source_id LIKE ?1 OR ka.body LIKE ?1)".to_string(),
+                2,
+                vec![Box::new(like_query) as Box<dyn rusqlite::ToSql>],
+            )
+        };
 
         if let Some(k) = kind {
             where_sql.push_str(&format!(" AND ka.kind = ?{}", param_index));
@@ -1488,13 +1636,19 @@ impl Storage {
         let rusqlite_params: Vec<&dyn rusqlite::ToSql> = params_vec.iter().map(|b| b.as_ref()).collect();
         let total: usize = count_stmt.query_row(rusqlite_params.as_slice(), |row| row.get(0)).unwrap_or(0);
 
+        let order_clause = if clean.is_empty() {
+            "ORDER BY CASE WHEN ka.tags LIKE '%Requirements AGF%' THEN 0 WHEN ka.tags LIKE '%out_of_scope%' THEN 1 ELSE 2 END, ka.source_id ASC"
+        } else {
+            "ORDER BY ka.updated_at DESC"
+        };
+
         let select_sql = format!(
             "SELECT ka.id, ka.kind, ka.title, ka.summary, ka.body, ka.provider,
                     ka.source_id, ka.source_url, ka.repository, ka.tags,
                     ka.relationships, ka.created_at, ka.updated_at, ka.synced_at,
                     ka.checksum, ka.metadata
-             {} ORDER BY ka.updated_at DESC LIMIT ?{} OFFSET ?{}",
-            where_sql, param_index, param_index + 1
+             {} {} LIMIT ?{} OFFSET ?{}",
+            where_sql, order_clause, param_index, param_index + 1
         );
 
         params_vec.push(Box::new(limit as i64));
@@ -1575,7 +1729,7 @@ impl Storage {
             "SELECT id, kind, title, summary, body, provider, source_id,
                     source_url, repository, tags, relationships, created_at,
                     updated_at, synced_at, checksum, metadata
-             {} ORDER BY updated_at DESC LIMIT ?{} OFFSET ?{}",
+             {} ORDER BY CASE WHEN tags LIKE '%Requirements AGF%' THEN 0 WHEN tags LIKE '%out_of_scope%' THEN 1 ELSE 2 END, source_id ASC LIMIT ?{} OFFSET ?{}",
             where_sql, param_index, param_index + 1
         );
 

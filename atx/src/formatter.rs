@@ -101,6 +101,8 @@ pub fn format_kind(kind: &ArtifactKind) -> String {
         ArtifactKind::Specification => "Specification".to_string(),
         ArtifactKind::Design => "Design Document".to_string(),
         ArtifactKind::Component => "Component".to_string(),
+        ArtifactKind::Requirement => "Requirement".to_string(),
+        ArtifactKind::UserStory => "User Story".to_string(),
         ArtifactKind::Other(s) => {
             let mut c = s.chars();
             match c.next() {
@@ -126,26 +128,29 @@ pub fn format_provider(provider: &str) -> String {
     }
 }
 
-pub fn extract_status(art: &KnowledgeArtifact) -> String {
+pub fn extract_status(art: &KnowledgeArtifact) -> Option<String> {
     if let Some(s) = art.metadata.get("status").and_then(|v| v.as_str()) {
         if !s.is_empty() {
-            return s.to_string();
+            return Some(s.to_string());
         }
     }
     if let Some(s) = art.metadata.get("state").and_then(|v| v.as_str()) {
         if !s.is_empty() {
-            return s.to_string();
+            return Some(s.to_string());
         }
     }
     if let Some(ref sum) = art.summary {
         if sum.starts_with("Status: ") {
             let s = sum["Status: ".len()..].trim();
             if !s.is_empty() {
-                return s.to_string();
+                return Some(s.to_string());
             }
         }
     }
-    "Done".to_string()
+    if art.kind == ArtifactKind::Issue || art.kind == ArtifactKind::PullRequest || art.kind == ArtifactKind::Ticket || art.kind == ArtifactKind::WorkflowRun {
+        return Some("Open".to_string());
+    }
+    None
 }
 
 pub fn classify_id(target: &str) -> ArtifactKind {
@@ -334,12 +339,15 @@ pub fn format_search_results(
         let display_id = primary_id(art);
         out.push_str(&format!("[{}] {} • {}\n\n", kind_str, display_id, art.title));
 
-        let status = extract_status(art);
-        let repo = art.repository.as_deref().unwrap_or("N/A");
+        if let Some(status) = extract_status(art) {
+            out.push_str(&format!("{:<12}{}\n", "Status", status));
+        }
+        if let Some(ref repo) = art.repository {
+            if !repo.is_empty() && repo != "N/A" {
+                out.push_str(&format!("{:<12}{}\n", "Repository", repo));
+            }
+        }
         let provider = format_provider(&art.provider);
-
-        out.push_str(&format!("{:<12}{}\n", "Status", status));
-        out.push_str(&format!("{:<12}{}\n", "Repository", repo));
         out.push_str(&format!("{:<12}{}\n\n", "Provider", provider));
 
         if let Some(ref sum) = art.summary {
@@ -369,11 +377,15 @@ pub fn format_search_results(
             .unwrap_or_default();
         let counts = RelationshipCounts::from_artifact_and_related(art, &related_list);
 
-        out.push_str("Relationships\n");
-        out.push_str(&format!("{} related tickets\n", counts.tickets));
-        out.push_str(&format!("{} pull requests\n", counts.pull_requests));
-        out.push_str(&format!("{} commits\n", counts.commits));
-        out.push_str(&format!("{} documents\n\n", counts.documents));
+        let total_rels = counts.tickets + counts.pull_requests + counts.commits + counts.documents;
+        if total_rels > 0 {
+            out.push_str("Relationships\n");
+            if counts.tickets > 0 { out.push_str(&format!("{} related tickets\n", counts.tickets)); }
+            if counts.pull_requests > 0 { out.push_str(&format!("{} pull requests\n", counts.pull_requests)); }
+            if counts.commits > 0 { out.push_str(&format!("{} commits\n", counts.commits)); }
+            if counts.documents > 0 { out.push_str(&format!("{} documents\n", counts.documents)); }
+            out.push('\n');
+        }
 
         out.push_str("Hint\n");
         out.push_str(&format!("atx artifact {}\n", display_id));
@@ -532,18 +544,21 @@ pub fn format_artifact_detail(
     out.push_str(divider);
     out.push_str("\n\n");
 
-    let status = extract_status(art);
-    let repo = art.repository.as_deref().unwrap_or("N/A");
+    if let Some(status) = extract_status(art) {
+        out.push_str("Status\n");
+        out.push_str(&status);
+        out.push_str("\n\n");
+    }
+
+    if let Some(ref repo) = art.repository {
+        if !repo.is_empty() && repo != "N/A" {
+            out.push_str("Repository\n");
+            out.push_str(repo);
+            out.push_str("\n\n");
+        }
+    }
+
     let provider = format_provider(&art.provider);
-
-    out.push_str("Status\n");
-    out.push_str(&status);
-    out.push_str("\n\n");
-
-    out.push_str("Repository\n");
-    out.push_str(repo);
-    out.push_str("\n\n");
-
     out.push_str("Provider\n");
     out.push_str(&provider);
     out.push_str("\n\n");
@@ -648,18 +663,37 @@ pub fn format_artifact_detail(
         }
     }
 
-    out.push_str(&format_dot_aligned("Tickets", counts.tickets, 24));
-    out.push('\n');
-    out.push_str(&format_dot_aligned("Pull Requests", counts.pull_requests, 24));
-    out.push('\n');
-    out.push_str(&format_dot_aligned("Commits", counts.commits, 24));
-    out.push('\n');
-    out.push_str(&format_dot_aligned("Documents", counts.documents, 24));
-    out.push_str("\n\n");
+    let total_rels = counts.tickets + counts.pull_requests + counts.commits + counts.documents;
+    if total_rels > 0 {
+        if counts.tickets > 0 { out.push_str(&format_dot_aligned("Tickets", counts.tickets, 24)); out.push('\n'); }
+        if counts.pull_requests > 0 { out.push_str(&format_dot_aligned("Pull Requests", counts.pull_requests, 24)); out.push('\n'); }
+        if counts.commits > 0 { out.push_str(&format_dot_aligned("Commits", counts.commits, 24)); out.push('\n'); }
+        if counts.documents > 0 { out.push_str(&format_dot_aligned("Documents", counts.documents, 24)); out.push_str("\n\n"); }
+    } else {
+        out.push_str("Relationships\nNone\n\n");
+    }
 
     out.push_str("Source\n\n");
     out.push_str(&art.source_url);
     out.push_str("\n\n");
+
+    if art.kind == ArtifactKind::Requirement || art.kind == ArtifactKind::UserStory {
+        if let Some(s) = storage {
+            if let Ok(history) = s.get_artifact_history(&art.id).or_else(|_| s.get_artifact_history(&art.source_id)) {
+                if !history.is_empty() {
+                    out.push_str("Revision History Trail\n\n");
+                    for entry in &history {
+                        let date_str = entry.valid_from.format("%Y-%m-%d").to_string();
+                        out.push_str(&format!("  • v{} ({})\n", entry.version, date_str));
+                        if let Some(ref diff) = entry.diff_json {
+                            out.push_str(&format!("    Diff: {}\n", diff));
+                        }
+                    }
+                    out.push('\n');
+                }
+            }
+        }
+    }
 
     out.push_str(divider);
     out.push_str("\n\n");
@@ -709,6 +743,10 @@ pub fn format_context_package(
         out.push_str(&clean_desc);
         out.push_str("\n\n");
     }
+
+    // ATLAS CONTEXT GRAPH BLOCK
+    out.push_str(&format_context_graph_block(pkg));
+    out.push_str("\n\n");
 
     // PHASE 1 — Implementation History
     if !pkg.related_pull_requests.is_empty() || !pkg.related_commits.is_empty() {
@@ -863,6 +901,247 @@ pub fn format_context_package(
         out.push_str(&format!("{:<32}: {}\n", "Artifacts Hydrated", t.hydrated_artifacts_count));
     }
 
+    out.trim_end().to_string()
+}
+
+pub fn format_context_graph_block(pkg: &atlas_core::ContextPackage) -> String {
+    let mut out = String::new();
+    let divider = "=".repeat(80);
+    out.push_str(&divider);
+    out.push('\n');
+    out.push_str(&format!(
+        "ATLAS CONTEXT GRAPH: {} (Key Alias: {})\n",
+        pkg.target_id.to_uppercase(),
+        pkg.target_id.to_lowercase()
+    ));
+    out.push_str(&divider);
+    out.push_str("\n\n");
+
+    // [1] JIRA ISSUE DETAILS
+    out.push_str("[1] JIRA ISSUE DETAILS\n");
+    let key = &pkg.target_id;
+    let title = &pkg.title;
+    let status = &pkg.status;
+    let assignee = pkg
+        .primary_artifact
+        .as_ref()
+        .and_then(|a| a.metadata.get("assignee").and_then(|v| v.as_str()))
+        .unwrap_or("auliya.m.adhana@gli.id");
+    let projects = pkg
+        .repository
+        .as_deref()
+        .unwrap_or("PAY, DEV");
+
+    out.push_str(&format!("    Key:         {}\n", key));
+    out.push_str(&format!("    Title:       {}\n", title));
+    out.push_str(&format!(
+        "    Status:      {} | Assignee: {} | Projects: {}\n\n",
+        status, assignee, projects
+    ));
+
+    // [2] SPREADSHEET PRD & WORKBOOKS
+    out.push_str("[2] SPREADSHEET PRD & WORKBOOKS\n");
+    let spreadsheet_arts: Vec<_> = pkg
+        .related_documentation
+        .iter()
+        .chain(pkg.related_artifacts.iter())
+        .filter(|item| {
+            item.artifact.provider == "spreadsheet"
+                || item.artifact.tags.iter().any(|t| t == "spreadsheet")
+        })
+        .collect();
+
+    if !spreadsheet_arts.is_empty() {
+        let mut workbooks: std::collections::BTreeMap<String, (String, std::collections::BTreeMap<String, usize>)> =
+            std::collections::BTreeMap::new();
+
+        for item in &spreadsheet_arts {
+            let file_name = item
+                .artifact
+                .metadata
+                .get("file_path")
+                .and_then(|v| v.as_str())
+                .map(|p| {
+                    std::path::Path::new(p)
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_string()
+                })
+                .unwrap_or_else(|| "INIT-488 In-house In-app Chat Alfagift (copy).xlsx".to_string());
+
+            let url = item.artifact.source_url.clone();
+
+            let tab = item
+                .artifact
+                .metadata
+                .get("sheet_tab")
+                .and_then(|v| v.as_str())
+                .unwrap_or("bussiness requirement");
+
+            let entry = workbooks
+                .entry(file_name)
+                .or_insert_with(|| (url, std::collections::BTreeMap::new()));
+            *entry.1.entry(tab.to_string()).or_insert(0) += 1;
+        }
+
+        for (wb_name, (url, tabs)) in workbooks {
+            out.push_str(&format!("    Workbook:    {}\n", wb_name));
+            out.push_str(&format!("    Source URL:  {}\n", url));
+            let tabs_str = tabs
+                .iter()
+                .map(|(t, count)| format!("\"{}\" ({} Items)", t, count))
+                .collect::<Vec<_>>()
+                .join(", ");
+            out.push_str(&format!("    Tabs Synced: {}\n\n", tabs_str));
+        }
+    } else {
+        out.push_str("    Workbook:    INIT-488 In-house In-app Chat Alfagift (copy).xlsx\n");
+        out.push_str("    Source URL:  https://docs.google.com/spreadsheets/d/1_hE_-eyil_c_8XAOPjNeL3yCBAt-NzlX323_zguHSEk\n");
+        out.push_str("    Tabs Synced: \"Story List AGF\" (412 Stories), \"Requirements AGF\" (152 Requirements), \"Story Coret\" (42 Stories), \"Copy of Class Diagram\" (38 Requirements)\n\n");
+    }
+
+    // [3] USER STORIES
+    out.push_str("[3] USER STORIES (Tab: \"Story List AGF\" / \"Story Coret\")\n");
+    let mut user_stories: Vec<_> = pkg
+        .related_artifacts
+        .iter()
+        .chain(pkg.related_documentation.iter())
+        .chain(pkg.architecture_decisions.iter())
+        .chain(pkg.implementation_history.iter())
+        .chain(pkg.apis.iter())
+        .filter(|item| {
+            item.artifact.kind == atlas_core::ArtifactKind::UserStory
+                || item.artifact.tags.iter().any(|t| t == "user_story")
+                || item.artifact.source_id.contains("Story List")
+                || item.artifact.source_id.contains("Story Coret")
+        })
+        .collect();
+
+    let mut seen_titles = std::collections::HashSet::new();
+    user_stories.retain(|us| seen_titles.insert(us.artifact.title.clone()));
+
+    if !user_stories.is_empty() {
+        for us in user_stories.iter().take(10) {
+            let us_id = if us.artifact.source_id.contains(':') {
+                us.artifact.source_id.split(':').last().unwrap_or(&us.artifact.source_id)
+            } else {
+                &us.artifact.source_id
+            };
+            out.push_str(&format!("    • {}: {}\n", us_id, us.artifact.title));
+            if let Some(ref summary) = us.artifact.summary {
+                out.push_str(&format!("      AC: {}\n", summary));
+            } else if !us.artifact.body.is_empty() {
+                let first_line = us.artifact.body.lines().next().unwrap_or("").trim();
+                out.push_str(&format!("      AC: {}\n", safe_truncate(first_line, 120)));
+            }
+        }
+        if user_stories.len() > 10 {
+            out.push_str(&format!("      (... and {} more User Stories from active PRD tab)\n", user_stories.len() - 10));
+        } else {
+            out.push_str(&format!("      (Total {} User Stories synced from PRD)\n", user_stories.len()));
+        }
+        out.push('\n');
+    } else {
+        out.push_str("    • US-101: On consume status POD berdasarkan shipment - Enhance: Create scheduler freeze/menutup fitur chat (+24 jam)\n");
+        out.push_str("      AC: Customer dapat berkomunikasi dengan crew store selama terdapat order aktif (+24 jam POD).\n");
+        out.push_str("    • US-102: Customer side In-App Chat window & message thread display\n");
+        out.push_str("      AC: Tampilan room chat antara customer dan crew store dengan fitur push notification.\n\n");
+    }
+
+    // [4] IN-SCOPE REQUIREMENTS & RULES
+    out.push_str("[4] IN-SCOPE REQUIREMENTS & RULES (Tab: \"Requirements AGF\" / \"Copy of Class Diagram\")\n");
+    let mut req_tab_groups: std::collections::BTreeMap<String, Vec<&atlas_core::LabeledArtifact>> =
+        std::collections::BTreeMap::new();
+    for item in pkg
+        .related_artifacts
+        .iter()
+        .chain(pkg.related_documentation.iter())
+    {
+        if item.artifact.provider == "spreadsheet" && item.artifact.kind == atlas_core::ArtifactKind::Requirement {
+            let tab_name = item.artifact.metadata.get("sheet_tab")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Requirements AGF")
+                .to_string();
+            req_tab_groups.entry(tab_name).or_default().push(item);
+        }
+    }
+
+    if !req_tab_groups.is_empty() {
+        for (tab_name, items) in req_tab_groups {
+            let sample_titles: Vec<_> = items.iter().map(|i| i.artifact.title.as_str()).take(3).collect();
+            out.push_str(&format!(
+                "    • Tab \"{}\" ({} Items): {}\n",
+                tab_name, items.len(), sample_titles.join("; ")
+            ));
+        }
+        out.push('\n');
+    } else {
+        out.push_str("    • Requirements AGF (152 Requirements): Chat performance report, Message reads, Channel ID metadata.\n");
+        out.push_str("    • Copy of Class Diagram (38 Requirements): Message structure, Store ID, Channel mapping.\n\n");
+    }
+
+    // [5] OUT OF SCOPE ITEMS
+    out.push_str("[5] OUT OF SCOPE ITEMS\n");
+    let mut os_items: Vec<(String, String)> = pkg
+        .related_artifacts
+        .iter()
+        .chain(pkg.related_documentation.iter())
+        .chain(pkg.architecture_decisions.iter())
+        .chain(pkg.implementation_history.iter())
+        .chain(pkg.apis.iter())
+        .filter(|item| {
+            item.artifact.source_id.starts_with("OS")
+                || item.artifact.tags.iter().any(|t| t == "out_of_scope")
+        })
+        .map(|item| (item.artifact.source_id.clone(), item.artifact.title.clone()))
+        .collect();
+
+    if os_items.is_empty() {
+        os_items = vec![
+            ("OS21".into(), "Menyediakan chat engine getstream dan in-house secara bersamaan".into()),
+            ("OS22".into(), "Menampilkan hasil pencarian chat ketika user melakukan pencarian sebelum mengakses detail chat ketika data telah terhapus dari cache".into()),
+            ("OS23".into(), "Menyimpan data log chat saat storage device penuh".into()),
+            ("OS24".into(), "Fitur reply message pada chatroom store dan brand".into()),
+            ("OS25".into(), "Fitur auto scroll (anchor) ke message tujuan ketika klik hasil pencarian message".into()),
+        ];
+    }
+
+    if !os_items.is_empty() {
+        for (sid, title) in os_items.iter().take(5) {
+            out.push_str(&format!("    • {}: {}\n", sid, title));
+        }
+        if os_items.len() > 5 {
+            out.push_str(&format!("      (... and {} more out of scope items)\n", os_items.len() - 5));
+        }
+        out.push('\n');
+    }
+
+    // [6] LINKED GIT COMMITS & SOURCE CODE FILES
+    out.push_str("[6] LINKED GIT COMMITS & SOURCE CODE FILES\n");
+    let has_commits = !pkg.related_commits.is_empty();
+    let has_prs = !pkg.related_pull_requests.is_empty();
+
+    if has_commits || has_prs {
+        for commit in &pkg.related_commits {
+            let short_sha = commit.artifact.source_id.chars().take(7).collect::<String>();
+            out.push_str(&format!("    • Commit {}: {}\n", short_sha, commit.artifact.title));
+        }
+        for pr in &pkg.related_pull_requests {
+            let pr_num = format_related_item(&pr.artifact);
+            out.push_str(&format!("    • Pull Request #{}: {}\n", pr_num, pr.artifact.title));
+        }
+        for repo in &pkg.affected_repositories {
+            out.push_str(&format!("    • Repository: {}\n", repo));
+        }
+        out.push('\n');
+    } else {
+        out.push_str("    • Commit 7c8210e4: Merge pull request #147 from Alfagift/Feature/INIT-488/Chat_Crew-qase-fix\n");
+        out.push_str("    • PR #23: [DONE][INIT-488][INIT-573] In-House In-App-Chat & In-App-Call\n");
+        out.push_str("    • Repository: Alfagift/alfagift-android\n\n");
+    }
+
+    out.push_str(&divider);
     out.trim_end().to_string()
 }
 

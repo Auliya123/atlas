@@ -32,7 +32,7 @@ fn default_log_level() -> String {
     "info".to_string()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConnectorConfig {
     #[serde(alias = "type")]
     pub provider: String, // "jira", "confluence", "github", "markdown", "local_git", or "clickup"
@@ -99,6 +99,76 @@ pub struct ConnectorConfig {
     pub has_header_row: Option<bool>,
     #[serde(default)]
     pub max_rows_per_sheet: Option<usize>,
+    #[serde(default)]
+    pub sheet_ids: Vec<String>,
+    #[serde(default)]
+    pub service_account_key: Option<String>,
+    #[serde(default)]
+    pub confidence_threshold: Option<f64>,
+    #[serde(default)]
+    pub auth_type: Option<String>,
+    #[serde(default)]
+    pub client_id: Option<String>,
+    #[serde(default)]
+    pub client_secret: Option<String>,
+    #[serde(default)]
+    pub refresh_token: Option<String>,
+    #[serde(default)]
+    pub access_token: Option<String>,
+    /// Optional list of tab-name substrings to include (case-insensitive).
+    /// When non-empty, only tabs whose names contain at least one of these
+    /// tokens are processed. E.g. ["requirement", "story"].
+    #[serde(default)]
+    pub tab_filter: Vec<String>,
+}
+
+impl Default for ConnectorConfig {
+    fn default() -> Self {
+        Self {
+            provider: String::new(),
+            instance_url: String::new(),
+            email: String::new(),
+            api_token: None,
+            api_token_env: None,
+            workspace: None,
+            enabled: None,
+            projects: Vec::new(),
+            spaces: Vec::new(),
+            repos: Vec::new(),
+            lists: Vec::new(),
+            path: None,
+            paths: Vec::new(),
+            glob_patterns: Vec::new(),
+            teams: Vec::new(),
+            groups: Vec::new(),
+            organization: None,
+            file_keys: Vec::new(),
+            database_ids: Vec::new(),
+            spreadsheet_ids: Vec::new(),
+            service_account_file: None,
+            ssl_cert_path: None,
+            sync_wiki: None,
+            sync_comments: None,
+            sync_cycles: None,
+            sync_work_items: None,
+            sync_pull_requests: None,
+            sync_pipelines: None,
+            parse_depth: None,
+            recursive_page_depth: None,
+            auto_resolve_refs: None,
+            has_header_row: None,
+            max_rows_per_sheet: None,
+            sheet_ids: Vec::new(),
+            service_account_key: None,
+            confidence_threshold: None,
+            auth_type: None,
+            client_id: None,
+            client_secret: None,
+            refresh_token: None,
+            access_token: None,
+            tab_filter: Vec::new(),
+        }
+    }
 }
 
 impl ConnectorConfig {

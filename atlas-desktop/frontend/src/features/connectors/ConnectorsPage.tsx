@@ -15,7 +15,7 @@ import { ConfigureBitbucketModal } from './ConfigureBitbucketModal';
 import { ConfigureFigmaModal } from './ConfigureFigmaModal';
 import { ConfigureNotionModal } from './ConfigureNotionModal';
 import { ConfigureAsanaModal } from './ConfigureAsanaModal';
-import { ConfigureSpreadsheetModal } from './ConfigureSpreadsheetModal';
+import { ConfigureGoogleSheetsModal } from './ConfigureGoogleSheetsModal';
 import {
   RefreshCw,
   Settings2,
@@ -239,7 +239,7 @@ export const ConnectorsPage: React.FC = () => {
   const [isFigmaOpen, setIsFigmaOpen] = useState(false);
   const [isNotionOpen, setIsNotionOpen] = useState(false);
   const [isAsanaOpen, setIsAsanaOpen] = useState(false);
-  const [isSpreadsheetOpen, setIsSpreadsheetOpen] = useState(false);
+  const [isGoogleSheetsOpen, setIsGoogleSheetsOpen] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('all');
@@ -273,6 +273,14 @@ export const ConnectorsPage: React.FC = () => {
     },
   });
 
+  const stopSyncMutation = useMutation({
+    mutationFn: () => api.stopSync(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['syncStatus'] });
+      queryClient.invalidateQueries({ queryKey: ['connectors'] });
+    },
+  });
+
   const jiraConfig = connectors?.find((c) => c.provider === 'jira');
   const confluenceConfig = connectors?.find((c) => c.provider === 'confluence');
   const githubConfig = connectors?.find((c) => c.provider === 'github');
@@ -287,7 +295,7 @@ export const ConnectorsPage: React.FC = () => {
   const figmaConfig = connectors?.find((c) => c.provider === 'figma');
   const notionConfig = connectors?.find((c) => c.provider === 'notion');
   const asanaConfig = connectors?.find((c) => c.provider === 'asana');
-  const spreadsheetConfig = connectors?.find((c) => c.provider === 'spreadsheet');
+  const googleSheetsConfig = connectors?.find((c) => c.provider === 'google_sheets');
 
   const configuredCount =
     (jiraConfig ? 1 : 0) +
@@ -304,7 +312,7 @@ export const ConnectorsPage: React.FC = () => {
     (figmaConfig ? 1 : 0) +
     (notionConfig ? 1 : 0) +
     (asanaConfig ? 1 : 0) +
-    (spreadsheetConfig ? 1 : 0);
+    (googleSheetsConfig ? 1 : 0);
 
   const categories = [
     { id: 'all', label: 'All Connectors' },
@@ -368,11 +376,20 @@ export const ConnectorsPage: React.FC = () => {
                   </span>
                 </span>
               </span>
-              <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
-                {typeof syncProgress.percentage === 'number'
-                  ? `${syncProgress.percentage.toFixed(0)}%`
-                  : `${syncProgress.fetched} items`}
-              </span>
+              <div className="flex items-center gap-3">
+                <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                  {typeof syncProgress.percentage === 'number'
+                    ? `${syncProgress.percentage.toFixed(0)}%`
+                    : `${syncProgress.fetched} items`}
+                </span>
+                <button
+                  onClick={() => stopSyncMutation.mutate()}
+                  disabled={stopSyncMutation.isPending}
+                  className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-rose-600 hover:bg-rose-500 text-white transition shadow-xs disabled:opacity-50"
+                >
+                  {stopSyncMutation.isPending ? 'Stopping...' : 'Stop Sync'}
+                </button>
+              </div>
             </div>
             <div className="w-full h-2.5 bg-indigo-200/80 dark:bg-indigo-900/60 rounded-full overflow-hidden p-0.5">
               <div
@@ -878,31 +895,31 @@ export const ConnectorsPage: React.FC = () => {
               isClearing={deleteConnectorMutation.isPending && deleteTarget?.id === markdownConfig?.id}
             />
 
-            {/* Spreadsheets */}
+            {/* Google Sheets API & OAuth */}
             <ConnectorCard
-              name="Spreadsheets & CSV"
-              subtitle="Google Sheets & Excel"
-              description="Parse tabular data, requirement matrices, and technical specifications from spreadsheets."
+              name="Google Sheets API"
+              subtitle="Google Drive & OAuth"
+              description="Sync requirement sheets, matrices, and team docs directly from Google Sheets via OAuth or Service Account."
               icon={<FileSpreadsheet className="w-5 h-5" />}
-              iconBgClass="bg-emerald-50 dark:bg-emerald-600/20 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30"
+              iconBgClass="bg-emerald-50 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30"
               isAvailable={true}
-              isConfigured={!!spreadsheetConfig}
+              isConfigured={!!googleSheetsConfig}
               configuredDetails={
-                spreadsheetConfig
+                googleSheetsConfig
                   ? {
-                      urlLabel: 'File Path',
-                      urlValue: spreadsheetConfig.path || spreadsheetConfig.paths?.[0] || 'Local CSV',
-                      itemsLabel: 'Files',
-                      itemsValue: `${spreadsheetConfig.paths?.length || 1} File(s)`,
-                      lastSynced: spreadsheetConfig.last_synced_at,
+                      urlLabel: 'Auth Type',
+                      urlValue: googleSheetsConfig.email || 'OAuth / Key',
+                      itemsLabel: 'Sheets',
+                      itemsValue: `${googleSheetsConfig.repos?.length || 1} Sheet(s) Registered`,
+                      lastSynced: googleSheetsConfig.last_synced_at,
                     }
                   : undefined
               }
-              onConfigure={() => setIsSpreadsheetOpen(true)}
-              onSync={() => spreadsheetConfig && syncMutation.mutate(spreadsheetConfig.id)}
-              onClearData={() => spreadsheetConfig && setDeleteTarget({ id: spreadsheetConfig.id, name: 'Spreadsheets & CSV' })}
+              onConfigure={() => setIsGoogleSheetsOpen(true)}
+              onSync={() => googleSheetsConfig && syncMutation.mutate(googleSheetsConfig.id)}
+              onClearData={() => googleSheetsConfig && setDeleteTarget({ id: googleSheetsConfig.id, name: 'Google Sheets API' })}
               isSyncing={syncProgress?.is_running}
-              isClearing={deleteConnectorMutation.isPending && deleteTarget?.id === spreadsheetConfig?.id}
+              isClearing={deleteConnectorMutation.isPending && deleteTarget?.id === googleSheetsConfig?.id}
             />
           </div>
         </div>
@@ -1052,15 +1069,11 @@ export const ConnectorsPage: React.FC = () => {
           projects: asanaConfig.projects,
         } : undefined}
       />
-      <ConfigureSpreadsheetModal
-        isOpen={isSpreadsheetOpen}
-        onClose={() => setIsSpreadsheetOpen(false)}
+      <ConfigureGoogleSheetsModal
+        isOpen={isGoogleSheetsOpen}
+        onClose={() => setIsGoogleSheetsOpen(false)}
         onSuccess={() => refetch()}
-        initialConfig={spreadsheetConfig ? {
-          id: spreadsheetConfig.id,
-          path: spreadsheetConfig.path,
-          paths: spreadsheetConfig.paths,
-        } : undefined}
+        initialData={googleSheetsConfig}
       />
 
       {/* Delete / Clear Connector Confirmation Modal */}

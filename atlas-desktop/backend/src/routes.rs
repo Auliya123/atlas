@@ -43,10 +43,6 @@ pub fn create_router(state: AppState) -> Router {
             post(connectors::save_local_git_connector),
         )
         .route(
-            "/api/connectors/clickup",
-            post(connectors::save_clickup_connector),
-        )
-        .route(
             "/api/connectors/linear",
             post(connectors::save_linear_connector),
         )
@@ -79,6 +75,22 @@ pub fn create_router(state: AppState) -> Router {
             post(connectors::save_asana_connector),
         )
         .route(
+            "/api/connectors/google_sheets",
+            post(connectors::save_google_sheets_connector),
+        )
+        .route(
+            "/api/connectors/google/accounts",
+            get(connectors::get_google_accounts),
+        )
+        .route(
+            "/api/connectors/google/oauth/start",
+            get(connectors::start_google_oauth),
+        )
+        .route(
+            "/api/connectors/google/oauth/callback",
+            get(connectors::handle_google_oauth_callback),
+        )
+        .route(
             "/api/connectors/spreadsheet",
             post(connectors::save_spreadsheet_connector),
         )
@@ -92,6 +104,7 @@ pub fn create_router(state: AppState) -> Router {
         )
         .route("/api/connectors/delete", post(connectors::delete_connector))
         .route("/api/sync", post(sync::trigger_sync))
+        .route("/api/sync/stop", post(sync::stop_sync))
         .route("/api/sync/status", get(sync::get_sync_status))
         .route("/api/search", get(search::search_objects))
         .route("/api/objects/:id", get(search::get_object_by_id))

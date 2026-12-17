@@ -19,6 +19,8 @@ import {
   NotionConfigPayload,
   AsanaConfigPayload,
   SpreadsheetConfigPayload,
+  GoogleSheetsConfigPayload,
+  GoogleAccountItem,
 } from '../types';
 
 const API_BASE = '/api';
@@ -156,6 +158,11 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ connector_id: connectorId, full }),
     }),
+
+  stopSync: () =>
+    fetchJson<{ success: boolean; message: string }>(`${API_BASE}/sync/stop`, {
+      method: 'POST',
+    }),
     
   getSyncStatus: () => fetchJson<SyncProgressInfo>(`${API_BASE}/sync/status`),
   
@@ -188,4 +195,20 @@ export const api = {
     fetchJson<{ success: boolean; path: string | null }>(`${API_BASE}/dialog/select-folder`, {
       method: 'POST',
     }),
+
+  saveGoogleSheetsConnector: (data: GoogleSheetsConfigPayload) =>
+    fetchJson<{ success: boolean; id: string }>(`${API_BASE}/connectors/google_sheets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }),
+
+  getGoogleAccounts: () => fetchJson<GoogleAccountItem[]>(`${API_BASE}/connectors/google/accounts`),
+
+  startGoogleOAuth: (id?: string, clientId?: string) => {
+    const params = new URLSearchParams();
+    if (id) params.append('id', id);
+    if (clientId) params.append('client_id', clientId);
+    return fetchJson<{ auth_url: string; id: string }>(`${API_BASE}/connectors/google/oauth/start?${params.toString()}`);
+  },
 };

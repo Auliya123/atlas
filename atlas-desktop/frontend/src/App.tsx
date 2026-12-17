@@ -4,6 +4,7 @@ import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { DashboardPage } from './features/dashboard/DashboardPage';
 import { ConnectorsPage } from './features/connectors/ConnectorsPage';
+import { GoogleSheetsPage } from './features/googlesheets/GoogleSheetsPage';
 import { ExplorerPage } from './features/explorer/ExplorerPage';
 import { SyncPage } from './features/sync/SyncPage';
 import { SettingsPage } from './features/settings/SettingsPage';
@@ -60,6 +61,8 @@ export const App: React.FC = () => {
         return <DashboardPage />;
       case 'connectors':
         return <ConnectorsPage />;
+      case 'google_sheets':
+        return <GoogleSheetsPage />;
       case 'knowledge':
         return <ExplorerPage />;
       case 'sync':
